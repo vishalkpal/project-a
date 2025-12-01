@@ -1,0 +1,50 @@
+name: Deploy Microservice to ECS
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Configure AWS Credentials (OIDC)
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        aws-region: ap-south-1
+        role-to-assume: arn:aws:iam::<AWS_ACCOUNT_ID>:role/GithubOIDCRole
+        role-session-name: GitHubActionsSession
+
+    - name: Login to ECR
+      id: login-ecr
+      uses: aws-actions/amazon-ecr-login@v2
+
+    - name: Build Docker image
+      run: |
+        docker build -t <ECR_REPO_NAME>:latest .
+
+    - name: Tag image
+      run: |
+        ECR_REGISTRY=${{ steps.login-ecr.outputs.registry }}
+        docker tag <ECR_REPO_NAME>:latest $ECR_REGISTRY/<ECR_REPO_NAME>:latest
+
+    - name: Push image to ECR
+      run: |
+        ECR_REGISTRY=${{ steps.login-ecr.outputs.registry }}
+        docker push $ECR_REGISTRY/<ECR_REPO_NAME>:latest
+
+    - name: Update ECS Service to force new deployment
+      run: |
+        aws ecs update-service \
+          --cluster <ECS_CLUSTER_NAME> \
+          --service <ECS_SERVICE_NAME> \
+          --force-new-deployment
